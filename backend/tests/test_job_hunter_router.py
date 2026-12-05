@@ -85,3 +85,58 @@ def test_insert_job_matches_row_by_row_fallback_skips_bad_row_and_logs(caplog):
 
         # The failing row's identifying details must be logged.
         assert any("bad-job" in message for message in caplog.messages)
+
+
+# ── _resolve_search_location ───────────────────────────────────────────────
+
+from app.job_hunter.router import _resolve_search_location  # noqa: E402
+
+_REAL_COLUMNS = {
+    "profiles": {"location"},
+    "contacts": {"location"},  # contacts has no city/country column
+}
+
+
+def _schema_db(data: dict):
+    """A db_client stand-in that, like PostgREST, errors on unknown columns."""
+
+    def table(name):
+        chain = MagicMock()
+
+        def select(cols):
+            unknown = {c.strip() for c in cols.split(",")} - _REAL_COLUMNS[name]
+            q = MagicMock()
+            resp = MagicMock()
+            resp.data = data.get(name, [])
+            if unknown:
+                q.eq.return_value.limit.return_value.execute.side_effect = Exception(
+                    f"column {name}.{sorted(unknown)[0]} does not exist"
+                )
+            else:
+                q.eq.return_value.limit.return_value.execute.return_value = resp
+            return q
+
+        chain.select.side_effect = select
+        return chain
+
+    db = MagicMock()
+    db.table.side_effect = table
+    return db
+
+
+def test_location_uses_resume_contact_when_profile_has_none():
+    db = _schema_db({"profiles": [{"location": None}], "contacts": [{"location": "Pune, India"}]})
+    with patch("app.job_hunter.router.db_client", db):
+        assert _resolve_search_location("u1", "r1") == "Pune, India"
+
+
+def test_location_prefers_profile():
+    db = _schema_db({"profiles": [{"location": "Berlin"}], "contacts": [{"location": "Pune"}]})
+    with patch("app.job_hunter.router.db_client", db):
+        assert _resolve_search_location("u1", "r1") == "Berlin"
+
+
+def test_location_falls_back_to_remote():
+    db = _schema_db({"profiles": [], "contacts": [{"location": "  "}]})
+    with patch("app.job_hunter.router.db_client", db):
+        assert _resolve_search_location("u1", "r1") == "Remote"

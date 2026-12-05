@@ -179,6 +179,40 @@ def _legacy_row(row: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in row.items() if key not in _STRUCTURED_ONLY_COLUMNS}
 
 
+def _resolve_search_location(user_id: str, resume_id: str) -> str:
+    """Location to search jobs in: profile location, else the resume's contact
+    location, else "Remote". `contacts` only has a `location` column."""
+    try:
+        profile_resp = (
+            db_client.table("profiles")
+            .select("location")
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+        )
+        loc = ((profile_resp.data or [{}])[0].get("location") or "").strip()
+        if loc:
+            return loc
+    except Exception:
+        logger.warning("profile location lookup failed for user %s", user_id, exc_info=True)
+
+    try:
+        contact_resp = (
+            db_client.table("contacts")
+            .select("location")
+            .eq("resume_id", resume_id)
+            .limit(1)
+            .execute()
+        )
+        loc = ((contact_resp.data or [{}])[0].get("location") or "").strip()
+        if loc:
+            return loc
+    except Exception:
+        logger.warning("contact location lookup failed for resume %s", resume_id, exc_info=True)
+
+    return "Remote"
+
+
 def _insert_job_matches(rows: list[dict[str, Any]]) -> None:
     """Insert every match in one round trip, falling back to the legacy shape.
 
@@ -253,39 +287,7 @@ async def research_jobs(req: ResearchJobsRequest, user_id: str = Depends(require
         )
         resume_row = (resume_row_resp.data or [{}])[0]
 
-        location = "Remote"
-        try:
-            profile_resp = (
-                db_client.table("profiles")
-                .select("location")
-                .eq("user_id", user_id)
-                .limit(1)
-                .execute()
-            )
-            if profile_resp.data and profile_resp.data[0].get("location"):
-                location = profile_resp.data[0]["location"]
-        except Exception:
-            logger.warning("profile location lookup failed for user %s", user_id, exc_info=True)
-
-        if location == "Remote":
-            try:
-                contact_resp = (
-                    db_client.table("contacts")
-                    .select("location,city,country")
-                    .eq("resume_id", resume_id)
-                    .limit(1)
-                    .execute()
-                )
-                if contact_resp.data:
-                    contact = contact_resp.data[0]
-                    location = (
-                        contact.get("location")
-                        or contact.get("city")
-                        or contact.get("country")
-                        or "Remote"
-                    )
-            except Exception:
-                logger.warning("contact location lookup failed for resume %s", resume_id, exc_info=True)
+        location = _resolve_search_location(user_id, resume_id)
 
         skills_resp = (
             db_client.table("skills")
