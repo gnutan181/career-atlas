@@ -26,28 +26,43 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/analyze-gaps", tags=["Gaps"])
 
 
+def _gaps_for_one_role(rows: list[dict], target_role: str | None) -> tuple[str | None, list[dict]]:
+    """Keep only one role's gaps: the requested role, else the most recently
+    analysed one. A resume can hold gaps for several roles."""
+    if not rows:
+        return None, []
+    if target_role:
+        wanted = target_role.strip().lower()
+        picked = [r for r in rows if (r.get("target_role") or "").strip().lower() == wanted]
+        return (picked[0]["target_role"] if picked else target_role), picked
+    latest = max(rows, key=lambda r: r.get("created_at") or "")
+    role = latest.get("target_role")
+    return role, [r for r in rows if r.get("target_role") == role]
+
+
 @router.get("/")
 async def get_saved_gaps(
+    target_role: str | None = None,
     user_id: str = Depends(require_user_id, use_cache=True),
 ):
-    """Return the user's latest stored skill gaps so results reload on re-sign-in."""
+    """Return the user's latest stored skill gaps so results reload on re-sign-in.
+
+    Gaps are for a single role: `target_role` if given, otherwise the role
+    analysed most recently on the latest resume.
+    """
     try:
         # Resolve latest resume for this user — strictly scoped to user_id.
         resume_id = await asyncio.to_thread(latest_resume_id, user_id)
         if not resume_id:
             return {"success": True, "gaps": [], "target_role": None}
 
-        gaps_resp = await asyncio.to_thread(db_client.table("skill_gaps")\
-            .select("*")\
-            .eq("resume_id", resume_id)\
-            .execute)
+        gaps_resp = await asyncio.to_thread(db_client.table("skill_gaps")            .select("*")            .eq("resume_id", resume_id)            .execute)
 
-        gaps = gaps_resp.data or []
-        target_role = gaps[0]["target_role"] if gaps else None
+        role, gaps = _gaps_for_one_role(gaps_resp.data or [], target_role)
 
         return {
             "success": True,
-            "target_role": target_role,
+            "target_role": role,
             "gaps": gaps,
             "retrieval_source": "database",
         }
