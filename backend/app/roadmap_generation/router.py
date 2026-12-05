@@ -24,7 +24,7 @@ router = APIRouter(prefix="/api/generate-roadmap", tags=["Roadmap"])
 
 
 @router.get("/")
-async def list_milestones(
+def list_milestones(
     target_role_id: Optional[str] = None,
     user_id: str = Depends(require_user_id),
 ):
@@ -42,7 +42,7 @@ async def list_milestones(
 
 
 @router.patch("/milestones/{milestone_id}", response_model=MilestoneRowOut)
-async def update_milestone_status(
+def update_milestone_status(
     milestone_id: str,
     body: MilestoneStatusUpdate,
     user_id: str = Depends(require_user_id),

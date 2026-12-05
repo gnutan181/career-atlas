@@ -9,8 +9,7 @@ def mock_db_client():
     with patch("app.roadmap_generation.router.db_client") as mock:
         yield mock
 
-@pytest.mark.asyncio
-async def test_update_milestone_status_completed(mock_db_client):
+def test_update_milestone_status_completed(mock_db_client):
     milestone_id = "test-milestone-id"
     user_id = "test-user-id"
     body = MilestoneStatusUpdate(status="completed")
@@ -43,7 +42,7 @@ async def test_update_milestone_status_completed(mock_db_client):
     mock_table.select.return_value.eq.return_value.limit.return_value.execute.return_value = mock_select_execute
     mock_table.update.return_value.eq.return_value.execute.return_value = mock_update_execute
 
-    result = await update_milestone_status(
+    result = update_milestone_status(
         milestone_id=milestone_id,
         body=body,
         user_id=user_id
@@ -58,8 +57,7 @@ async def test_update_milestone_status_completed(mock_db_client):
     assert update_kwargs["status"] == "completed"
     assert update_kwargs["completed_at"] is not None
 
-@pytest.mark.asyncio
-async def test_update_milestone_status_in_progress(mock_db_client):
+def test_update_milestone_status_in_progress(mock_db_client):
     milestone_id = "test-milestone-id"
     user_id = "test-user-id"
     body = MilestoneStatusUpdate(status="in_progress")
@@ -82,7 +80,7 @@ async def test_update_milestone_status_in_progress(mock_db_client):
     mock_table.select.return_value.eq.return_value.limit.return_value.execute.return_value = mock_select_execute
     mock_table.update.return_value.eq.return_value.execute.return_value = mock_update_execute
 
-    result = await update_milestone_status(
+    result = update_milestone_status(
         milestone_id=milestone_id,
         body=body,
         user_id=user_id
@@ -96,8 +94,7 @@ async def test_update_milestone_status_in_progress(mock_db_client):
     assert update_kwargs["status"] == "in_progress"
     assert update_kwargs["completed_at"] is None
 
-@pytest.mark.asyncio
-async def test_update_milestone_status_not_found(mock_db_client):
+def test_update_milestone_status_not_found(mock_db_client):
     milestone_id = "test-milestone-id"
     user_id = "test-user-id"
     body = MilestoneStatusUpdate(status="completed")
@@ -111,7 +108,7 @@ async def test_update_milestone_status_not_found(mock_db_client):
     mock_table.select.return_value.eq.return_value.limit.return_value.execute.return_value = mock_select_execute
 
     with pytest.raises(HTTPException) as excinfo:
-        await update_milestone_status(
+        update_milestone_status(
             milestone_id=milestone_id,
             body=body,
             user_id=user_id
@@ -120,8 +117,7 @@ async def test_update_milestone_status_not_found(mock_db_client):
     assert excinfo.value.status_code == 404
     assert excinfo.value.detail == "Milestone not found"
 
-@pytest.mark.asyncio
-async def test_update_milestone_status_unauthorized_user(mock_db_client):
+def test_update_milestone_status_unauthorized_user(mock_db_client):
     milestone_id = "test-milestone-id"
     user_id = "test-user-id"
     other_user_id = "other-user-id"
@@ -136,7 +132,7 @@ async def test_update_milestone_status_unauthorized_user(mock_db_client):
     mock_table.select.return_value.eq.return_value.limit.return_value.execute.return_value = mock_select_execute
 
     with pytest.raises(HTTPException) as excinfo:
-        await update_milestone_status(
+        update_milestone_status(
             milestone_id=milestone_id,
             body=body,
             user_id=user_id
@@ -145,8 +141,7 @@ async def test_update_milestone_status_unauthorized_user(mock_db_client):
     assert excinfo.value.status_code == 404
     assert excinfo.value.detail == "Milestone not found"
 
-@pytest.mark.asyncio
-async def test_update_milestone_status_update_failure(mock_db_client):
+def test_update_milestone_status_update_failure(mock_db_client):
     milestone_id = "test-milestone-id"
     user_id = "test-user-id"
     body = MilestoneStatusUpdate(status="completed")
@@ -165,7 +160,7 @@ async def test_update_milestone_status_update_failure(mock_db_client):
     mock_table.update.return_value.eq.return_value.execute.return_value = mock_update_execute
 
     with pytest.raises(HTTPException) as excinfo:
-        await update_milestone_status(
+        update_milestone_status(
             milestone_id=milestone_id,
             body=body,
             user_id=user_id

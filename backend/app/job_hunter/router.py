@@ -1,4 +1,3 @@
-import asyncio
 import logging
 import re
 from collections import defaultdict
@@ -258,7 +257,7 @@ def _insert_job_matches(rows: list[dict[str, Any]]) -> None:
 
 
 @router.post("/", response_model=JobSearchResponse)
-async def research_jobs(req: ResearchJobsRequest, user_id: str = Depends(require_user_id)):
+def research_jobs(req: ResearchJobsRequest, user_id: str = Depends(require_user_id)):
     try:
         # 1) Resolve target role from Supabase.
         role_resp = (
@@ -385,10 +384,10 @@ async def research_jobs(req: ResearchJobsRequest, user_id: str = Depends(require
             "projects": projects,
             "summary": resume_row.get("summary") or "",
         }
-        # The Adzuna + Jina + Gemini pipeline is synchronous and network-bound;
-        # running it inline would block the event loop for its whole duration.
-        parsed = await asyncio.to_thread(
-            job_finder_agent,
+        # This route is a plain `def`, so FastAPI runs it in its threadpool and
+        # the synchronous Supabase calls and the Adzuna + Jina + Gemini
+        # pipeline never block the event loop.
+        parsed = job_finder_agent(
             resume=resume_payload,
             target_role=role_info["title"],
             user_location_pref=location or "Remote",

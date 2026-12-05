@@ -472,7 +472,7 @@ async def get_all_resumes(user_id: str = Depends(require_user_id)):
 
 
 @router.post("/select/{resume_id}")
-async def select_resume(resume_id: str, user_id: str = Depends(require_user_id)):
+def select_resume(resume_id: str, user_id: str = Depends(require_user_id)):
     # Verify ownership
     resp = db_client.table("resumes").select("id").eq("user_id", user_id).eq("id", resume_id).execute()
     if not resp.data:
@@ -581,7 +581,7 @@ def get_profile(user_id: str = Depends(require_user_id)):
 
 
 @router.patch("/profile")
-async def update_profile(body: ProfileUpdate, user_id: str = Depends(require_user_id)):
+def update_profile(body: ProfileUpdate, user_id: str = Depends(require_user_id)):
     """Change the user's target role (persisted in the `profiles` table)."""
     try:
         db_client.table("profiles").upsert(
@@ -595,7 +595,7 @@ async def update_profile(body: ProfileUpdate, user_id: str = Depends(require_use
 
 
 @router.post("/skills")
-async def add_skill(body: SkillIn, user_id: str = Depends(require_user_id)):
+def add_skill(body: SkillIn, user_id: str = Depends(require_user_id)):
     """Add a skill to the user's latest resume."""
     skill = (body.skill or "").strip()
     if not skill:
@@ -613,7 +613,7 @@ async def add_skill(body: SkillIn, user_id: str = Depends(require_user_id)):
 
 
 @router.delete("/skills")
-async def delete_skill(skill: str, user_id: str = Depends(require_user_id)):
+def delete_skill(skill: str, user_id: str = Depends(require_user_id)):
     """Remove a skill (by name) from the user's latest resume."""
     skill = (skill or "").strip()
     if not skill:
@@ -628,7 +628,7 @@ async def delete_skill(skill: str, user_id: str = Depends(require_user_id)):
 
 
 @router.post("/experiences")
-async def create_experience(body: ExperienceWrite, user_id: str = Depends(require_user_id)):
+def create_experience(body: ExperienceWrite, user_id: str = Depends(require_user_id)):
     resume_id = latest_resume_id(user_id)
     if not resume_id:
         raise HTTPException(status_code=400, detail="Create a resume or profile first")
@@ -641,7 +641,7 @@ async def create_experience(body: ExperienceWrite, user_id: str = Depends(requir
 
 
 @router.patch("/experiences/{experience_id}")
-async def update_experience(experience_id: str, body: ExperienceWrite, user_id: str = Depends(require_user_id)):
+def update_experience(experience_id: str, body: ExperienceWrite, user_id: str = Depends(require_user_id)):
     _owned_resume_item("experiences", experience_id, user_id)
     updates = body.model_dump(exclude={"description_bullets", "technologies"}, exclude_unset=True)
     if updates:
@@ -654,14 +654,14 @@ async def update_experience(experience_id: str, body: ExperienceWrite, user_id: 
 
 
 @router.delete("/experiences/{experience_id}")
-async def delete_experience(experience_id: str, user_id: str = Depends(require_user_id)):
+def delete_experience(experience_id: str, user_id: str = Depends(require_user_id)):
     _owned_resume_item("experiences", experience_id, user_id)
     db_client.table("experiences").delete().eq("id", experience_id).execute()
     return {"success": True}
 
 
 @router.post("/education")
-async def create_education(body: EducationWrite, user_id: str = Depends(require_user_id)):
+def create_education(body: EducationWrite, user_id: str = Depends(require_user_id)):
     resume_id = latest_resume_id(user_id)
     if not resume_id:
         raise HTTPException(status_code=400, detail="Create a resume or profile first")
@@ -673,7 +673,7 @@ async def create_education(body: EducationWrite, user_id: str = Depends(require_
 
 
 @router.patch("/education/{education_id}")
-async def update_education(education_id: str, body: EducationWrite, user_id: str = Depends(require_user_id)):
+def update_education(education_id: str, body: EducationWrite, user_id: str = Depends(require_user_id)):
     _owned_resume_item("education", education_id, user_id)
     updates = body.model_dump(exclude={"notes"}, exclude_unset=True)
     if updates:
@@ -684,14 +684,14 @@ async def update_education(education_id: str, body: EducationWrite, user_id: str
 
 
 @router.delete("/education/{education_id}")
-async def delete_education(education_id: str, user_id: str = Depends(require_user_id)):
+def delete_education(education_id: str, user_id: str = Depends(require_user_id)):
     _owned_resume_item("education", education_id, user_id)
     db_client.table("education").delete().eq("id", education_id).execute()
     return {"success": True}
 
 
 @router.post("/projects")
-async def create_project(body: ProjectWrite, user_id: str = Depends(require_user_id)):
+def create_project(body: ProjectWrite, user_id: str = Depends(require_user_id)):
     resume_id = latest_resume_id(user_id)
     if not resume_id:
         raise HTTPException(status_code=400, detail="Create a resume or profile first")
@@ -703,7 +703,7 @@ async def create_project(body: ProjectWrite, user_id: str = Depends(require_user
 
 
 @router.patch("/projects/{project_id}")
-async def update_project(project_id: str, body: ProjectWrite, user_id: str = Depends(require_user_id)):
+def update_project(project_id: str, body: ProjectWrite, user_id: str = Depends(require_user_id)):
     _owned_resume_item("projects", project_id, user_id)
     updates = body.model_dump(exclude={"technologies"}, exclude_unset=True)
     if updates:
@@ -714,7 +714,7 @@ async def update_project(project_id: str, body: ProjectWrite, user_id: str = Dep
 
 
 @router.delete("/projects/{project_id}")
-async def delete_project(project_id: str, user_id: str = Depends(require_user_id)):
+def delete_project(project_id: str, user_id: str = Depends(require_user_id)):
     _owned_resume_item("projects", project_id, user_id)
     db_client.table("projects").delete().eq("id", project_id).execute()
     return {"success": True}
