@@ -52,8 +52,26 @@ def _insert_resume_row(data: dict[str, Any], user_id: str, resume_key: str) -> s
 
 
 def insert_full_resume(data: dict[str, Any], user_id: str, resume_key: str) -> str:
-    resume_id = _insert_resume_row(data, user_id, resume_key)
+    """Insert a resume and all its child rows, all or nothing.
 
+    The newest resume row is what "latest" resolves to, so a half-saved resume
+    must never be left behind: if a required child insert fails, the resume
+    row is deleted (children cascade) and the error is re-raised.
+    """
+    resume_id = _insert_resume_row(data, user_id, resume_key)
+    try:
+        _insert_resume_children(data, user_id, resume_key, resume_id)
+    except Exception:
+        try:
+            db_client.table("resumes").delete().eq("id", resume_id).eq("user_id", user_id).execute()
+        except Exception:
+            logger.exception("rollback of partial resume %s failed", resume_id)
+        raise
+    _sync_profile(data, user_id, resume_key, resume_id)
+    return resume_id
+
+
+def _insert_resume_children(data: dict[str, Any], user_id: str, resume_key: str, resume_id: str) -> None:
     contact = data.get("contact", {}) or {}
     skill_values: list[str] = []
     skill_values.extend([s for s in data.get("skills", []) or [] if isinstance(s, str) and s.strip()])
@@ -195,7 +213,10 @@ def insert_full_resume(data: dict[str, Any], user_id: str, resume_key: str) -> s
         except Exception:
             logger.warning("certifications bulk insert failed for resume %s", resume_id, exc_info=True)
 
-    # Optional sync for older UI paths that read profiles.
+
+def _sync_profile(data: dict[str, Any], user_id: str, resume_key: str, resume_id: str) -> None:
+    """Optional sync for older UI paths that read profiles."""
+    contact = data.get("contact", {}) or {}
     try:
         db_client.table("profiles").upsert(
             {
@@ -213,24 +234,6 @@ def insert_full_resume(data: dict[str, Any], user_id: str, resume_key: str) -> s
         ).execute()
     except Exception:
         logger.warning("profiles sync upsert failed for resume %s", resume_id, exc_info=True)
-
-    return resume_id
-
-
-def _delete_other_resumes(user_id: str, keep_resume_id: str) -> None:
-    """Replace-on-upload: keep one resume per user.
-
-    All child tables (skills, experiences, skill_gaps, milestones, …) FK to
-    resumes with ON DELETE CASCADE, so dropping the old resume row also clears
-    every stale derived row — no orphans.
-    """
-    try:
-        db_client.table("resumes").delete()\
-            .eq("user_id", user_id)\
-            .neq("id", keep_resume_id)\
-            .execute()
-    except Exception:
-        logger.warning("failed to prune old resumes for user %s", user_id, exc_info=True)
 
 
 async def fetch_full_resume(resume_id: str) -> dict[str, Any]:
