@@ -219,6 +219,21 @@ async def analyze_github_repos(
         logger.exception("Failed to analyze github repos")
         raise HTTPException(status_code=500, detail="Failed to analyze repositories.")
 
+_CONFIDENCE_RANK = {"high": 0, "medium": 1, "low": 2}
+
+
+def _sort_by_confidence(rows: list[dict]) -> list[dict]:
+    """high, medium, low (then unknown). `confidence` is a text column, so a
+    database ORDER BY would sort it alphabetically: medium, low, high."""
+    return sorted(
+        rows,
+        key=lambda r: (
+            _CONFIDENCE_RANK.get(str(r.get("confidence") or "").lower(), len(_CONFIDENCE_RANK)),
+            str(r.get("skill") or "").lower(),
+        ),
+    )
+
+
 @router.get("/profile")
 async def get_github_insights(user_id: str = Depends(require_user_id)):
     """Powers the insights panel: stored profile + per-repo facts + quarantined
@@ -227,14 +242,14 @@ async def get_github_insights(user_id: str = Depends(require_user_id)):
     profile_resp, repos_resp, evidence_resp = await asyncio.gather(
         asyncio.to_thread(lambda: db_client.table("github_profiles").select("*").eq("user_id", user_id).execute()),
         asyncio.to_thread(lambda: db_client.table("github_repositories").select("*").eq("user_id", user_id).execute()),
-        asyncio.to_thread(lambda: db_client.table("github_skill_evidence").select("*").eq("user_id", user_id).order("confidence", desc=True).execute())
+        asyncio.to_thread(lambda: db_client.table("github_skill_evidence").select("*").eq("user_id", user_id).execute())
     )
 
     return {
         "success": True,
         "profile": profile_resp.data[0] if profile_resp.data else None,
         "repositories": repos_resp.data or [],
-        "skill_evidence": evidence_resp.data or [],
+        "skill_evidence": _sort_by_confidence(evidence_resp.data or []),
     }
 
 
