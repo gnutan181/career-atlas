@@ -80,18 +80,9 @@ def test_search_url_encodes_query_and_location():
     assert url.startswith("https://www.linkedin.com/jobs/search/")
 
 
-def test_fallback_jobs_count_and_company_cycling():
-    jobs = agent._fallback_jobs("Backend Engineer", "Pune", count=5)
-    assert len(jobs) == 5
-    assert jobs[0]["company"] == agent.FALLBACK_COMPANIES[0]
-    assert all(j["location"] == "Pune" for j in jobs)
-    assert all(j["job_id"].startswith("fallback-") for j in jobs)
-
-
-def test_fallback_jobs_defaults_location_to_remote():
-    jobs = agent._fallback_jobs("QA", "", count=2)
-    assert len(jobs) == 2
-    assert jobs[0]["location"] == "Remote"
+def test_no_live_listings_returns_no_jobs(monkeypatch):
+    monkeypatch.setattr(agent, "fetch_jobs", lambda *a, **k: [])
+    assert agent._fetch_jobs_with_fallback("Backend Engineer", "Pune") == []
 
 
 # ── vector math ─────────────────────────────────────────────────────────────
@@ -248,14 +239,30 @@ def test_build_job_result_maps_scores_and_explanation():
 
 # ── end-to-end agent (hermetic: no adzuna/jina/gemini keys) ─────────────────
 
-def test_job_finder_agent_uses_fallbacks(monkeypatch):
-    # No Adzuna key -> fetch returns [] -> fallback jobs; force LLM explanation to fail.
-    monkeypatch.setattr(agent, "gemini_generate_json", lambda prompt: (_ for _ in ()).throw(RuntimeError("no llm")))
+def test_job_finder_agent_never_invents_listings(monkeypatch):
+    # No Adzuna key -> no live jobs -> empty result with a real search link.
+    monkeypatch.setattr(agent.settings, "adzuna_app_id", "")
+    monkeypatch.setattr(agent.settings, "adzuna_app_key", "")
     resume = {"skills": ["python"], "experience": [{"title": "eng"}]}
     resp = agent.job_finder_agent(resume, "Backend Engineer", "Pune", top_k=3)
     assert resp.query_role == "Backend Engineer"
     assert resp.user_location_preference == "Pune"
-    assert len(resp.jobs) == 3
-    assert all(isinstance(j, JobResult) for j in resp.jobs)
-    # Explanations fell back, so every job still has non-empty reasoning.
+    assert resp.jobs == []
+    assert resp.total_jobs_fetched == 0
+    assert resp.message == "Live job search is not configured."
+    assert resp.search_url.startswith("https://www.linkedin.com/jobs/search/")
+    assert not hasattr(agent, "FALLBACK_COMPANIES")
+
+
+def test_job_finder_agent_scores_live_jobs(monkeypatch):
+    live = [
+        {"job_id": "a1", "title": "Backend Engineer", "company": "Real Co", "location": "Pune",
+         "description": "python apis", "apply_url": "https://example.com/a1"},
+    ]
+    monkeypatch.setattr(agent, "fetch_jobs", lambda *a, **k: live)
+    monkeypatch.setattr(agent, "gemini_generate_json", lambda prompt: (_ for _ in ()).throw(RuntimeError("no llm")))
+    resume = {"skills": ["python"], "experience": [{"title": "eng"}]}
+    resp = agent.job_finder_agent(resume, "Backend Engineer", "Pune", top_k=3)
+    assert [j.company for j in resp.jobs] == ["Real Co"]
     assert all(j.explanation.reasoning for j in resp.jobs)
+    assert resp.message is None

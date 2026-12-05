@@ -315,6 +315,10 @@ export interface JobSearchResponse {
   user_location_preference: string;
   total_jobs_fetched: number;
   jobs: JobResult[];
+  /** Set when no live listings were found. */
+  message?: string | null;
+  /** Link to search real postings when no live listings were found. */
+  search_url?: string | null;
 }
 
 function toNumber(value: unknown, fallback = 0) {
@@ -381,6 +385,8 @@ export function normalizeJobSearchResponse(data: any): JobSearchResponse {
     user_location_preference: String(payload?.user_location_preference ?? ""),
     total_jobs_fetched: toNumber(payload?.total_jobs_fetched ?? jobs.length, jobs.length),
     jobs,
+    message: typeof payload?.message === "string" ? payload.message : null,
+    search_url: typeof payload?.search_url === "string" ? payload.search_url : null,
   };
 }
 

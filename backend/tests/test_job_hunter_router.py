@@ -140,3 +140,24 @@ def test_location_falls_back_to_remote():
     db = _schema_db({"profiles": [], "contacts": [{"location": "  "}]})
     with patch("app.job_hunter.router.db_client", db):
         assert _resolve_search_location("u1", "r1") == "Remote"
+
+
+# ── list_job_matches hides old placeholder listings ────────────────────────
+
+from app.job_hunter.router import list_job_matches  # noqa: E402
+
+
+def test_list_job_matches_hides_saved_placeholder_listings():
+    rows = [
+        {"job_id": "fallback-1", "title": "Backend Engineer", "company": "Atlas Labs", "match_pct": 90},
+        {"job_id": "adz-123", "title": "Backend Engineer", "company": "Real Co", "match_pct": 70},
+    ]
+    with patch("app.job_hunter.router.db_client") as db, patch(
+        "app.job_hunter.router._resolve_profile_context", return_value=("Backend Engineer", "Pune")
+    ):
+        resp = MagicMock()
+        resp.data = rows
+        db.table.return_value.select.return_value.eq.return_value.order.return_value.execute.return_value = resp
+        out = list_job_matches(user_id="u1")
+    assert [j.company for j in out.jobs] == ["Real Co"]
+    assert out.total_jobs_fetched == 1

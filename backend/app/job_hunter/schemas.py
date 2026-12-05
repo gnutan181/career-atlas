@@ -68,3 +68,7 @@ class JobSearchResponse(BaseModel):
     user_location_preference: str
     total_jobs_fetched: int
     jobs: List[JobResult]
+    # Set when no live listings were found: why, and a link to search real
+    # postings. Placeholder listings are never returned.
+    message: Optional[str] = None
+    search_url: Optional[str] = None

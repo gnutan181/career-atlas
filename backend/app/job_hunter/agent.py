@@ -26,15 +26,6 @@ INDIA_CITY_ALIASES = {
     "chennai": {"chennai", "madras"},
 }
 
-FALLBACK_COMPANIES = [
-    "Atlas Labs",
-    "Northstar Systems",
-    "Vector Harbor",
-    "Summit Works",
-    "Signal Foundry",
-]
-
-
 def _strip_code_fences(text: str) -> str:
     text = (text or "").strip()
     text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
@@ -106,39 +97,11 @@ def fetch_jobs(query_role: str, where: str, results: int = 20) -> list[dict[str,
 
 
 def _search_url(query_role: str, location: str) -> str:
-    # Used only by fallback listings. LinkedIn's job search lands on real
-    # postings, unlike a raw Google search results page.
+    # Offered to the user when no live listings were found, so they can search
+    # real postings themselves. LinkedIn's job search lands on real postings.
     kw = requests.utils.quote(query_role.strip())
-    loc = requests.utils.quote(location.strip())
+    loc = requests.utils.quote((location or "").strip())
     return f"https://www.linkedin.com/jobs/search/?keywords={kw}&location={loc}"
-
-
-def _fallback_jobs(query_role: str, user_location_pref: str, count: int = 5) -> list[dict[str, Any]]:
-    location = user_location_pref if user_location_pref else "Remote"
-    titles = [
-        f"{query_role}",
-        f"Senior {query_role}",
-        f"Mid-level {query_role}",
-        f"Entry-level {query_role}",
-        f"Contract {query_role}",
-    ]
-    jobs: list[dict[str, Any]] = []
-    for idx, title in enumerate(titles[:count]):
-        company = FALLBACK_COMPANIES[idx % len(FALLBACK_COMPANIES)]
-        jobs.append(
-            {
-                "job_id": f"fallback-{idx + 1}",
-                "title": title,
-                "company": company,
-                "location": location,
-                "description": (
-                    f"Curated fallback listing for a {query_role} role. "
-                    f"Searches for {query_role} opportunities with emphasis on {location.lower()} availability."
-                ),
-                "apply_url": _search_url(query_role, location),
-            }
-        )
-    return jobs
 
 
 def _fetch_jobs_with_fallback(query_role: str, user_location_pref: str, results: int = 20) -> list[dict[str, Any]]:
@@ -168,7 +131,8 @@ def _fetch_jobs_with_fallback(query_role: str, user_location_pref: str, results:
         # If the strict location filter wipes everything out, prefer actual jobs over emptiness.
         return jobs
 
-    return _fallback_jobs(query_role, user_location_pref, count=min(results, 5))
+    # No live listings: return nothing rather than inventing postings.
+    return []
 
 
 def embed_batch(texts: list[str]) -> np.ndarray:
@@ -443,7 +407,19 @@ def job_finder_agent(
 ) -> JobSearchResponse:
     jobs = _fetch_jobs_with_fallback(target_role, user_location_pref, results=25)
     if not jobs:
-        jobs = _fallback_jobs(target_role, user_location_pref, count=5)
+        source_configured = bool(settings.adzuna_app_id and settings.adzuna_app_key)
+        return JobSearchResponse(
+            query_role=target_role,
+            user_location_preference=user_location_pref,
+            total_jobs_fetched=0,
+            jobs=[],
+            message=(
+                "No live job listings matched this role right now."
+                if source_configured
+                else "Live job search is not configured."
+            ),
+            search_url=_search_url(target_role, user_location_pref or "Remote"),
+        )
     scored = score_jobs(resume, jobs)
     scored = sorted(scored, key=lambda x: x["_scores"]["final"], reverse=True)[: max(top_k, 7)]
     prompt = build_bulk_explanation_prompt(resume, scored)

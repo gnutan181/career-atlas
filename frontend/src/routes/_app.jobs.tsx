@@ -52,6 +52,16 @@ function Jobs() {
     onSuccess: async (data) => {
       cacheJobSearchResponse(data);
       await queryClient.invalidateQueries({ queryKey: ["job-matches"] });
+      if (data.jobs.length === 0) {
+        const url = data.search_url;
+        toast.info("No live job listings found", {
+          description: data.message || "Try again later or search job boards directly.",
+          action: url
+            ? { label: "Search jobs", onClick: () => window.open(url, "_blank", "noopener,noreferrer") }
+            : undefined,
+        });
+        return;
+      }
       toast.success("Job matches refreshed", {
         description: "Fetched the latest jobs from the backend agent.",
       });

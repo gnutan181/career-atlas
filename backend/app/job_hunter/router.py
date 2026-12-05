@@ -446,7 +446,9 @@ def list_job_matches(user_id: str = Depends(require_user_id)):
         logger.exception("job_matches lookup failed for user %s", user_id)
         raise HTTPException(status_code=500, detail=f"Lookup failed: {e}") from e
 
-    rows = resp.data or []
+    # Older versions saved invented placeholder listings (job_id "fallback-N");
+    # never show those as real jobs.
+    rows = [r for r in (resp.data or []) if not str(r.get("job_id") or "").startswith("fallback-")]
     query_role, location = _resolve_profile_context(user_id)
     if rows:
         query_role = rows[0].get("query_role") or query_role
