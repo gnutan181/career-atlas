@@ -20,6 +20,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ThemeSelector } from "@/components/theme-selector";
+import { useProfile } from "@/hooks/queries";
 
 const navItems = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -35,10 +36,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const { user, signOut } = useAuth();
 
-  const targetingRole =
-    typeof window !== "undefined"
-      ? window.localStorage.getItem("careeratlas:selected_role_title")
-      : null;
+  const { data: profile } = useProfile();
+  const targetingRole = profile?.target_role_title ?? null;
   const displayName =
     (user?.user_metadata?.full_name as string | undefined) || user?.email || "User";
   const initial = displayName.charAt(0).toUpperCase();

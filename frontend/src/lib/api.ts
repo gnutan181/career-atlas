@@ -110,6 +110,14 @@ export async function selectResume(resumeId: string) {
 
 // ── Profile editing ─────────────────────────────────────────────────────────
 
+export async function getSavedProfile() {
+  return request<{
+    success: boolean;
+    target_role_id: string | null;
+    target_role_title: string | null;
+  }>("/api/parse-resume/profile", { method: "GET" });
+}
+
 export async function updateTargetRole(targetRoleId: string) {
   return request<{ success: boolean; target_role_id: string }>("/api/parse-resume/profile", {
     method: "PATCH",

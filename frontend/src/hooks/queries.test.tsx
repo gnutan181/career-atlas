@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import { useRoadmap, useGapAnalysis, useTargetRoles, useLatestResume } from "./queries";
+import { useRoadmap, useGapAnalysis, useTargetRoles, useLatestResume, useProfile } from "./queries";
 import { useAuth } from "@/context/auth-context";
 import * as api from "@/lib/api";
 import { renderHookWithClient, createTestQueryClient } from "../test-utils";
@@ -26,6 +26,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
     getGapAnalysis: vi.fn(),
     getTargetRoles: vi.fn(),
     getLatestResume: vi.fn(),
+    getSavedProfile: vi.fn(),
+    updateTargetRole: vi.fn(),
   };
 });
 
@@ -382,5 +384,58 @@ describe("useLatestResume", () => {
     });
 
     expect(result.current.data).toBeNull();
+  });
+});
+
+// ── useProfile: target role comes from the backend ─────────────────────────
+
+describe("useProfile target role", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    mockUseAuth.mockReturnValue({ user: { id: "user-a" } } as any);
+    vi.mocked(getLatestResume).mockResolvedValue({ resume: { resume_id: "res-1" } } as any);
+    vi.mocked(api.updateTargetRole).mockResolvedValue({ success: true, target_role_id: "x" });
+  });
+
+  it("uses the server's saved role on a fresh browser", async () => {
+    vi.mocked(api.getSavedProfile).mockResolvedValue({
+      success: true,
+      target_role_id: "role-ds",
+      target_role_title: "Data Scientist",
+    });
+    const { result } = renderHookWithClient(() => useProfile());
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data?.target_role_id).toBe("role-ds");
+    expect(result.current.data?.target_role_title).toBe("Data Scientist");
+    expect(window.localStorage.getItem("careeratlas:selected_role_id")).toBe("role-ds");
+  });
+
+  it("server role wins over a stale local one", async () => {
+    window.localStorage.setItem("careeratlas:selected_role_id", "old");
+    window.localStorage.setItem("careeratlas:selected_role_title", "Old Role");
+    vi.mocked(api.getSavedProfile).mockResolvedValue({
+      success: true,
+      target_role_id: "role-ds",
+      target_role_title: "Data Scientist",
+    });
+    const { result } = renderHookWithClient(() => useProfile());
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data?.target_role_title).toBe("Data Scientist");
+    expect(api.updateTargetRole).not.toHaveBeenCalled();
+  });
+
+  it("pushes a legacy local-only role up to the server", async () => {
+    window.localStorage.setItem("careeratlas:selected_role_id", "role-fe");
+    window.localStorage.setItem("careeratlas:selected_role_title", "Frontend Engineer");
+    vi.mocked(api.getSavedProfile).mockResolvedValue({
+      success: true,
+      target_role_id: null,
+      target_role_title: null,
+    });
+    const { result } = renderHookWithClient(() => useProfile());
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data?.target_role_id).toBe("role-fe");
+    expect(api.updateTargetRole).toHaveBeenCalledWith("role-fe");
   });
 });

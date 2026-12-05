@@ -547,6 +547,39 @@ def _replace_child_text_rows(table: str, foreign_key: str, parent_id: str, colum
         db_client.table(table).insert([{foreign_key: parent_id, column: value} for value in values]).execute()
 
 
+@router.get("/profile")
+def get_profile(user_id: str = Depends(require_user_id)):
+    """The user's saved target role, so it survives a new device or browser."""
+    target_role_id = None
+    target_role_title = None
+    try:
+        resp = (
+            db_client.table("profiles")
+            .select("target_role_id")
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+        )
+        target_role_id = ((resp.data or [{}])[0]).get("target_role_id")
+        if target_role_id:
+            role = (
+                db_client.table("target_roles")
+                .select("title")
+                .eq("id", target_role_id)
+                .limit(1)
+                .execute()
+            )
+            target_role_title = ((role.data or [{}])[0]).get("title")
+    except Exception as e:
+        logger.exception("profile lookup failed for user %s", user_id)
+        raise HTTPException(status_code=500, detail="Profile lookup failed") from e
+    return {
+        "success": True,
+        "target_role_id": target_role_id,
+        "target_role_title": target_role_title,
+    }
+
+
 @router.patch("/profile")
 async def update_profile(body: ProfileUpdate, user_id: str = Depends(require_user_id)):
     """Change the user's target role (persisted in the `profiles` table)."""

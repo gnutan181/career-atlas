@@ -24,6 +24,7 @@ import {
   getCachedJobSearchResponse,
   getLatestPathway,
   getLatestResume,
+  getSavedProfile,
   getTargetRoles,
   listMilestones,
   cacheJobSearchResponse,
@@ -108,21 +109,63 @@ export function useSelectResume() {
 
 // ── Profile & derived resume views ─────────────────────────────────────────
 
+const ROLE_ID_KEY = "careeratlas:selected_role_id";
+const ROLE_TITLE_KEY = "careeratlas:selected_role_title";
+
+/** Browser copy of the chosen role: only a cache of profiles.target_role_id. */
+export function rememberRoleLocally(roleId: string, roleTitle: string) {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(ROLE_ID_KEY, roleId);
+  window.localStorage.setItem(ROLE_TITLE_KEY, roleTitle);
+}
+
+function readLocalRole(): { id: string | null; title: string | null } {
+  if (typeof window === "undefined") return { id: null, title: null };
+  return {
+    id: window.localStorage.getItem(ROLE_ID_KEY),
+    title: window.localStorage.getItem(ROLE_TITLE_KEY),
+  };
+}
+
+/**
+ * The user's target role. The backend profile (profiles.target_role_id) is
+ * the source of truth, so the role survives a new device or a cleared
+ * browser. localStorage is used only when the server has none: a free-text
+ * "custom" role, a choice made before the server copy existed (pushed up
+ * once here), or the server being unreachable.
+ */
+async function resolveTargetRole(): Promise<{ id: string | null; title: string | null }> {
+  const local = readLocalRole();
+  let server: Awaited<ReturnType<typeof getSavedProfile>> | null = null;
+  try {
+    server = await getSavedProfile();
+  } catch {
+    return local;
+  }
+  if (server?.target_role_id) {
+    const title = server.target_role_title || local.title;
+    rememberRoleLocally(server.target_role_id, title || "");
+    return { id: server.target_role_id, title };
+  }
+  if (local.id && local.id !== "custom") {
+    // Legacy: chosen before onboarding saved it server-side.
+    updateTargetRole(local.id).catch(() => undefined);
+  }
+  return local;
+}
+
 export function useProfile() {
   const latestResume = useLatestResume();
+  const { user } = useAuth();
   return useQuery({
-    queryKey: ["profile-from-resume", latestResume.data?.resume_id],
+    queryKey: ["profile-from-resume", user?.id, latestResume.data?.resume_id],
     enabled: latestResume.isSuccess,
     queryFn: async () => {
       const resume = latestResume.data;
       if (!resume) return null;
-      const isBrowser = typeof window !== "undefined";
-      const selectedRoleId = isBrowser
-        ? window.localStorage.getItem("careeratlas:selected_role_id")
-        : null;
-      const selectedRoleTitle = isBrowser
-        ? window.localStorage.getItem("careeratlas:selected_role_title")
-        : null;
+      const role = await resolveTargetRole();
+      const selectedRoleId = role.id;
+      const selectedRoleTitle = role.title;
       const fullName =
         resume.full_name ||
         resume.contact?.name ||
@@ -234,10 +277,7 @@ export function useUpdateTargetRole() {
   return useMutation({
     mutationFn: ({ roleId }: { roleId: string; roleTitle: string }) => updateTargetRole(roleId),
     onSuccess: (_data, { roleId, roleTitle }) => {
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem("careeratlas:selected_role_id", roleId);
-        window.localStorage.setItem("careeratlas:selected_role_title", roleTitle);
-      }
+      rememberRoleLocally(roleId, roleTitle);
       qc.invalidateQueries({ queryKey: ["profile-from-resume"] });
     },
   });

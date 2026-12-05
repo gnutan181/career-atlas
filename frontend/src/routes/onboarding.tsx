@@ -24,7 +24,9 @@ import {
   useLatestResume,
   useAllResumes,
   useSelectResume,
+  rememberRoleLocally,
 } from "@/hooks/queries";
+import { updateTargetRole } from "@/lib/api";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ThemeSelector } from "@/components/theme-selector";
 import { ManualResumeForm } from "@/components/manual-resume-form";
@@ -584,8 +586,15 @@ function StepAnalysis({
 
     const runAnalysis = async () => {
       try {
-        window.localStorage.setItem("careeratlas:selected_role_id", roleId);
-        window.localStorage.setItem("careeratlas:selected_role_title", roleTitle);
+        rememberRoleLocally(roleId, roleTitle);
+        if (roleId !== "custom") {
+          // Save server-side so the role follows the user to other devices.
+          try {
+            await updateTargetRole(roleId);
+          } catch {
+            // Non-fatal: useProfile pushes the local choice up on next load.
+          }
+        }
         if (unmounted) return;
         setStageStr("Analyzing skill gaps vs target role...");
         setProgress(35);

@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppShell } from "./app-shell";
 import { useAuth } from "@/context/auth-context";
+import { useProfile } from "@/hooks/queries";
 
 // Mock router hooks and components to avoid complex Provider setup
 vi.mock("@tanstack/react-router", () => ({
@@ -22,6 +23,10 @@ vi.mock("@/components/theme-selector", () => ({
 
 vi.mock("@/context/auth-context", () => ({
   useAuth: vi.fn(),
+}));
+
+vi.mock("@/hooks/queries", () => ({
+  useProfile: vi.fn(() => ({ data: null })),
 }));
 
 // ResizeObserver and PointerEvent are needed by Radix UI components
@@ -88,23 +93,17 @@ describe("AppShell", () => {
     });
   });
 
-  it("shows targeting role if set in localStorage", () => {
+  it("shows targeting role from the saved profile, not localStorage", () => {
     const mockRole = "Senior Frontend Engineer";
-
-    const getItemSpy = vi.spyOn(window.localStorage.__proto__, "getItem");
-    getItemSpy.mockImplementation((key) => {
-      if (key === "careeratlas:selected_role_title") {
-        return mockRole;
-      }
-      return null;
-    });
+    window.localStorage.setItem("careeratlas:selected_role_title", "Stale Role");
+    (useProfile as any).mockReturnValue({ data: { target_role_title: mockRole } });
 
     render(<AppShell>Content</AppShell>);
 
     expect(screen.getByText("Targeting")).toBeInTheDocument();
     expect(screen.getByText(mockRole)).toBeInTheDocument();
-
-    getItemSpy.mockRestore();
+    expect(screen.queryByText("Stale Role")).not.toBeInTheDocument();
+    window.localStorage.clear();
   });
 
   it("shows account dropdown and can trigger signout", async () => {

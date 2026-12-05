@@ -52,10 +52,6 @@ const phaseColors: Record<string, string> = {
   Advanced: "bg-coral/15 text-coral border-coral/30",
 };
 
-const selectedRoleId = () =>
-  (typeof window !== "undefined" && window.localStorage.getItem("careeratlas:selected_role_id")) ||
-  undefined;
-
 const selectedRoleTitle = () =>
   (typeof window !== "undefined" &&
     window.localStorage.getItem("careeratlas:selected_role_title")) ||
@@ -63,7 +59,7 @@ const selectedRoleTitle = () =>
 
 function Roadmap() {
   const { data: profile, isLoading: profileLoading } = useProfile();
-  const roleId = selectedRoleId();
+  const roleId = profile?.target_role_id || undefined;
   const { data: roadmap = [], isLoading } = useRoadmap(roleId);
   const { data: pathwayData } = useLatestPathway(roleId);
   const startMutation = useStartDeepResearch();
@@ -109,7 +105,8 @@ function Roadmap() {
   const validation = pathwayData?.validation ?? null;
   const sources = pathwayData?.sources ?? [];
   const rationale = pathwayData?.pathway?.rationale;
-  const targetRole = pathwayData?.target_role || selectedRoleTitle() || "your target role";
+  const targetRole =
+    pathwayData?.target_role || profile?.target_role_title || selectedRoleTitle() || "your target role";
 
   const completed = roadmap.filter((m) => m.status === "completed").length;
   const totalWeeks = roadmap.reduce((sum, m) => sum + (m.estimated_weeks ?? 0), 0);
