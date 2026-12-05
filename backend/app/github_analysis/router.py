@@ -6,7 +6,11 @@ from app.dependencies.auth import require_user_id
 from app.dependencies.database import db_client
 from app.config import settings
 from app.github_analysis.schemas import GitHubOAuthCallback, RepoSelection, GitHubReposResponse, SkillAction
-from app.github_analysis.service import fetch_top_repositories, analyze_selected_repositories
+from app.github_analysis.service import (
+    NoMatchingRepositoriesError,
+    analyze_selected_repositories,
+    fetch_top_repositories,
+)
 from app.github_analysis.github_api import GitHubAuthenticationError
 
 logger = logging.getLogger(__name__)
@@ -210,6 +214,11 @@ async def analyze_github_repos(
 
     except HTTPException:
         raise
+    except NoMatchingRepositoriesError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="None of the selected repositories were found on your GitHub account.",
+        ) from exc
     except GitHubAuthenticationError as exc:
         raise HTTPException(
             status_code=401,

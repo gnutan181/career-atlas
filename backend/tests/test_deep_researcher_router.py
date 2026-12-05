@@ -291,7 +291,9 @@ def test_deep_research_agent_failure(
     response = client.post("/api/deep-research/", json=req_body)
 
     assert response.status_code == 500
-    assert "Deep research failed: Agent crashed" in response.json()["detail"]
+    # Raw exception text must not reach the client.
+    assert "Agent crashed" not in response.json()["detail"]
+    assert "Deep research failed" in response.json()["detail"]
 
 
 def test_deep_research_empty_pathway(

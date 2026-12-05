@@ -331,13 +331,17 @@ async def analyze_repository(repo: GitHubRepoInfo, login: str, access_token: str
         logger.error(f"Failed to analyze repo {repo.name}: {e}")
         return base
 
+class NoMatchingRepositoriesError(ValueError):
+    """None of the requested repositories belong to the connected account."""
+
+
 async def analyze_selected_repositories(user_id: str, repos: List[str], access_token: str) -> Dict[str, Any]:
     login = await fetch_authenticated_login(access_token)
     all_repos = await fetch_top_repositories(access_token)
     selected_repos_info = [r for r in all_repos if r.name in repos]
 
     if not selected_repos_info:
-        raise ValueError("No matching repositories found")
+        raise NoMatchingRepositoriesError("No matching repositories found")
 
     analyses = await asyncio.gather(*[
         analyze_repository(repo, login, access_token) for repo in selected_repos_info

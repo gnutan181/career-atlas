@@ -593,7 +593,7 @@ def update_profile(body: ProfileUpdate, user_id: str = Depends(require_user_id))
         ).execute()
     except Exception as e:
         logger.exception("profile update failed for user %s", user_id)
-        raise HTTPException(status_code=500, detail=f"Profile update failed: {e}") from e
+        raise HTTPException(status_code=500, detail="Profile update failed.") from e
     return {"success": True, "target_role_id": body.target_role_id}
 
 

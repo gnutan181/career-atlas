@@ -213,4 +213,4 @@ async def analyze_gaps(
         raise HTTPException(status_code=502, detail=SAFE_ERROR_MESSAGE) from e
     except Exception as e:
         logger.exception("analyze_gaps failed for user %s", user_id)
-        raise HTTPException(status_code=500, detail=f"Gap Analysis Error: {str(e)}") from e
+        raise HTTPException(status_code=500, detail="Gap analysis failed. Please try again.") from e

@@ -63,10 +63,11 @@ function GithubConnectPage() {
 
   const handleConnect = () => {
     // Initiate OAuth flow.
-    // CATRK-6: least privilege within OAuth App limits. `repo` is the narrowest
-    // scope that can still READ private repos (OAuth Apps have no read-only-private
-    // scope — that needs a GitHub App: Contents:read + Metadata:read). Dropped the
-    // redundant `read:user` (we only read the login, which any token returns).
+    // CATRK-6: least privilege. No scope = read-only access to public repos and
+    // the user's login, which is all the analysis needs. OAuth Apps have no
+    // read-only scope for private repos (`repo` grants full read-WRITE to every
+    // repo), so private repos are not requested; supporting them read-only needs
+    // a GitHub App with Contents:read + Metadata:read.
     const clientId = import.meta.env.VITE_GITHUB_CLIENT_ID;
     const redirectUri = window.location.origin + "/github/callback";
     // CSRF protection: random state round-trips through GitHub and is verified in
@@ -74,7 +75,7 @@ function GithubConnectPage() {
     // victim into linking an account they didn't initiate.
     const state = crypto.randomUUID();
     sessionStorage.setItem("gh_oauth_state", state);
-    window.location.href = `https://github.com/login/oauth/authorize?client_id=${clientId}&redirect_uri=${redirectUri}&scope=repo&state=${state}`;
+    window.location.href = `https://github.com/login/oauth/authorize?client_id=${clientId}&redirect_uri=${redirectUri}&scope=&state=${state}`;
   };
 
   const handleToggleRepo = (repoName: string) => {

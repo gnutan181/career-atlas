@@ -261,7 +261,7 @@ def deep_research(
         raise HTTPException(status_code=502, detail=SAFE_ERROR_MESSAGE) from e
     except Exception as e:
         logger.exception("deep_researcher graph failure")
-        raise HTTPException(status_code=500, detail=f"Deep research failed: {e}")
+        raise HTTPException(status_code=500, detail="Deep research failed. Please try again.") from e
 
     pathway: Pathway = final_state.get("pathway")
     if not pathway:

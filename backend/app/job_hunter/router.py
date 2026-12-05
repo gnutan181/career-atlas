@@ -427,7 +427,7 @@ def research_jobs(req: ResearchJobsRequest, user_id: str = Depends(require_user_
         raise
     except Exception as e:
         logger.exception("research_jobs failed for user %s", user_id)
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        raise HTTPException(status_code=500, detail="Job research failed. Please try again.") from e
 
 
 @router.get("/", response_model=JobSearchResponse)
@@ -443,7 +443,7 @@ def list_job_matches(user_id: str = Depends(require_user_id)):
         )
     except Exception as e:
         logger.exception("job_matches lookup failed for user %s", user_id)
-        raise HTTPException(status_code=500, detail=f"Lookup failed: {e}") from e
+        raise HTTPException(status_code=500, detail="Could not load job matches.") from e
 
     # Older versions saved invented placeholder listings (job_id "fallback-N");
     # never show those as real jobs.
