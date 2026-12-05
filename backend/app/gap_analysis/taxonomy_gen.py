@@ -16,6 +16,9 @@ postings (higher fidelity) is the planned phase-2 quality booster.
 import asyncio
 import hashlib
 import logging
+import re
+import time
+from collections import defaultdict, deque
 from typing import List
 
 from pydantic import BaseModel, Field
@@ -23,6 +26,7 @@ from pydantic import BaseModel, Field
 from app.dependencies.pinecone import get_pinecone_index
 from app.gap_analysis.ai_services import ai_service
 from app.gap_analysis.hybrid_retrieval import resolve_role_slug, ROLE_SLUG_MAP
+from app.config import settings
 from app.utils.llm_factory import get_groq_model
 
 logger = logging.getLogger(__name__)
@@ -32,6 +36,65 @@ EMBED_DIM = 3072  # gemini-embedding-2 dimension, matches the curated rows
 
 # The 8 hand-curated slugs — skip probe/generation for these (they always exist).
 CURATED_SLUGS = set(ROLE_SLUG_MAP.values())
+
+
+class RoleTitleRejected(ValueError):
+    """The role title is not something we will generate a shared taxonomy for."""
+
+
+class TaxonomyQuotaExceeded(RuntimeError):
+    """Too many new taxonomies generated recently (per user or overall)."""
+
+
+_TITLE_ALLOWED = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 &/+#.,()'\-]*$")
+MAX_TITLE_LEN = 80
+
+
+def normalize_role_title(title: str) -> str:
+    """Collapse whitespace and reject titles that cannot be a job role.
+
+    Every distinct title costs an LLM call plus ~20 embeddings and leaves rows
+    in the shared namespace, so junk (prompts, URLs, huge strings) is refused.
+    """
+    cleaned = " ".join((title or "").split())
+    if not (2 <= len(cleaned) <= MAX_TITLE_LEN):
+        raise RoleTitleRejected(f"Role title must be 2-{MAX_TITLE_LEN} characters.")
+    if not _TITLE_ALLOWED.match(cleaned) or sum(c.isalpha() for c in cleaned) < 2:
+        raise RoleTitleRejected("Role title may only contain letters, numbers and basic punctuation.")
+    if len(cleaned.split()) > 8:
+        raise RoleTitleRejected("Role title is too long; use the job title only.")
+    return cleaned
+
+
+_DAY = 24 * 3600
+_user_generations: dict[str, deque[float]] = defaultdict(deque)
+_global_generations: deque[float] = deque()
+_slug_locks: dict[str, asyncio.Lock] = {}
+
+
+def _within_quota(user_id: str | None, now: float) -> None:
+    cutoff = now - _DAY
+    while _global_generations and _global_generations[0] <= cutoff:
+        _global_generations.popleft()
+    if len(_global_generations) >= settings.taxonomy_gen_global_per_day:
+        raise TaxonomyQuotaExceeded("New role analysis is temporarily unavailable. Please try again later.")
+    if user_id:
+        q = _user_generations[user_id]
+        while q and q[0] <= cutoff:
+            q.popleft()
+        if len(q) >= settings.taxonomy_gen_per_user_per_day:
+            raise TaxonomyQuotaExceeded(
+                "You have analysed too many new roles today. Pick a listed role or try again tomorrow."
+            )
+        # Drop users with no recent generations so the dict cannot grow forever.
+        for uid in [u for u, d in _user_generations.items() if not d]:
+            del _user_generations[uid]
+
+
+def _record_generation(user_id: str | None, now: float) -> None:
+    _global_generations.append(now)
+    if user_id:
+        _user_generations[user_id].append(now)
 
 
 def _row_id(role_slug: str, skill_name: str) -> str:
@@ -80,18 +143,31 @@ async def _generate_rows(role_title: str) -> List[_GenSkill]:
     return rows
 
 
-async def ensure_role_taxonomy(role_title: str) -> str:
+async def ensure_role_taxonomy(role_title: str, user_id: str | None = None) -> str:
     """Guarantee taxonomy rows exist for this role.
 
     Returns the taxonomy source:
       "curated"     — one of the 8 hand-built roles (or already generated earlier)
       "generated"   — freshly LLM-generated this call (caller should bust the BM25 cache)
       "unavailable" — generation produced nothing (caller must avoid rendering fake gaps)
+
+    Raises RoleTitleRejected for titles that are not plausible job titles and
+    TaxonomyQuotaExceeded when a new taxonomy would exceed the daily limits.
     """
     role_slug = resolve_role_slug(role_title)
     if role_slug in CURATED_SLUGS:
         return "curated"
+    role_title = normalize_role_title(role_title)
+    role_slug = resolve_role_slug(role_title)
 
+    # One generation per role at a time: concurrent requests for the same new
+    # role wait and then find the rows instead of paying twice.
+    lock = _slug_locks.setdefault(role_slug, asyncio.Lock())
+    async with lock:
+        return await _ensure_locked(role_title, role_slug, user_id)
+
+
+async def _ensure_locked(role_title: str, role_slug: str, user_id: str | None) -> str:
     index = get_pinecone_index()
 
     # Already generated on a prior run? (zero-vector probe — same hack the BM25
@@ -107,6 +183,10 @@ async def ensure_role_taxonomy(role_title: str) -> str:
             return "curated"  # rows exist → treat as ready
     except Exception as e:
         logger.warning("taxonomy probe failed for %s: %s", role_slug, e)
+
+    now = time.time()
+    _within_quota(user_id, now)
+    _record_generation(user_id, now)
 
     rows = await _generate_rows(role_title)
     if not rows:
@@ -132,6 +212,9 @@ async def ensure_role_taxonomy(role_title: str) -> str:
                 "role": role_slug,
                 "namespace": NAMESPACE,
                 "source": "llm",
+                # Audit trail so generated rows can be reviewed and cleaned up.
+                "generated_at": int(now),
+                "generated_by": hashlib.sha256((user_id or "").encode()).hexdigest()[:16],
             },
         })
 

@@ -10,8 +10,10 @@ Implements the "Hybrid Retrieval" block from the architecture diagram:
 BM25 corpus is built once per role per cold-start and cached in memory.
 """
 import asyncio
-from typing import List, Dict, Tuple
-from functools import lru_cache
+import threading
+import time
+from collections import OrderedDict
+from typing import Callable, List, Dict, Tuple
 
 from rank_bm25 import BM25Okapi
 
@@ -59,13 +61,56 @@ def resolve_role_slug(title: str) -> str:
 
 # ── BM25 corpus cache (per role) ─────────────────────────────────────────
 
-@lru_cache(maxsize=16)
+class _CorpusCache:
+    """Per-role cache for the BM25 corpus.
+
+    Unlike lru_cache it never stores an empty corpus: right after new rows are
+    upserted Pinecone may not return them yet, and caching that empty result
+    would hide the role's taxonomy until a restart. Entries also expire after
+    `ttl` seconds so taxonomy updates are picked up without a restart.
+    """
+
+    def __init__(self, fn: Callable[[str], Tuple], maxsize: int = 16, ttl: float = 3600.0):
+        self._fn = fn
+        self._maxsize = maxsize
+        self._ttl = ttl
+        self._data: "OrderedDict[str, tuple[float, Tuple]]" = OrderedDict()
+        self._lock = threading.Lock()
+        self.__wrapped__ = fn
+        self.__doc__ = fn.__doc__
+
+    def __call__(self, role_slug: str) -> Tuple:
+        now = time.monotonic()
+        with self._lock:
+            hit = self._data.get(role_slug)
+            if hit and now - hit[0] < self._ttl:
+                self._data.move_to_end(role_slug)
+                return hit[1]
+        result = self._fn(role_slug)
+        if result[1]:  # corpus_texts non-empty
+            with self._lock:
+                self._data[role_slug] = (now, result)
+                self._data.move_to_end(role_slug)
+                while len(self._data) > self._maxsize:
+                    self._data.popitem(last=False)
+        return result
+
+    def cache_clear(self) -> None:
+        with self._lock:
+            self._data.clear()
+
+
+def _cached_corpus(fn):
+    return _CorpusCache(fn)
+
+
+@_cached_corpus
 def _build_bm25_corpus(role_slug: str) -> Tuple:
     """
     Builds a BM25 index from Pinecone taxonomy metadata for a specific role.
 
-    ⚠️ WARNING: Uses @lru_cache. If the Pinecone taxonomy is updated, the
-    server must be restarted to pick up the changes, or the cache cleared.
+    Cached per role (see _CorpusCache): empty results are not cached and
+    entries expire after an hour.
 
     ⚠️ LIMITATION: Zero-vector fetch is a 'hack' for small corpora (<10k vectors).
     Pinecone ordering for a zero-vector is undefined and results are not guaranteed 

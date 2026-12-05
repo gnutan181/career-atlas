@@ -168,7 +168,7 @@ def _run_gap(monkeypatch, responses):
         calls.append(1)
         return next(queue)
 
-    async def fake_taxonomy(_role):
+    async def fake_taxonomy(_role, **_kwargs):
         return "curated"
 
     async def fake_retrieve(**_kwargs):

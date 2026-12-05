@@ -17,6 +17,7 @@ from app.dependencies.database import db_client
 from app.gap_analysis.service import generate_gaps_for_user
 from app.security.output_guards import SAFE_ERROR_MESSAGE, OutputGuardError
 from app.gap_analysis.hybrid_retrieval import resolve_role_slug
+from app.gap_analysis.taxonomy_gen import RoleTitleRejected, TaxonomyQuotaExceeded
 from app.utils.resumes import latest_resume_id
 
 from app.gap_analysis.schemas import AnalyzeGapsRequest
@@ -160,7 +161,14 @@ async def analyze_gaps(
                 logger.warning("cached gap lookup failed for resume %s", resume_id, exc_info=True)
 
         # 3. Run gap analysis pipeline (Only if cache miss)
-        identified_gaps, explainability = await generate_gaps_for_user(user_skills, role_title, user_headline)
+        try:
+            identified_gaps, explainability = await generate_gaps_for_user(
+                user_skills, role_title, user_headline, user_id=user_id
+            )
+        except RoleTitleRejected as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        except TaxonomyQuotaExceeded as e:
+            raise HTTPException(status_code=429, detail=str(e)) from e
 
         # 4. Optional: Save gaps to DB for Deep Researcher
         if resume_id:

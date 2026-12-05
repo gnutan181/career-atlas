@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     # Proxies in front of the app that append to X-Forwarded-For. Cloud Run
     # has one; set 0 when the app is reached directly.
     trusted_proxy_hops: int = int(os.getenv("TRUSTED_PROXY_HOPS", "1"))
+    # New (non-curated) role taxonomies each cost an LLM call + ~20 embeddings
+    # and stay in the shared Pinecone namespace.
+    taxonomy_gen_per_user_per_day: int = int(os.getenv("TAXONOMY_GEN_PER_USER_PER_DAY", "3"))
+    taxonomy_gen_global_per_day: int = int(os.getenv("TAXONOMY_GEN_GLOBAL_PER_DAY", "50"))
     
     # Supabase
     supabase_url: str = os.getenv("SUPABASE_URL", "https://placeholder.supabase.co")

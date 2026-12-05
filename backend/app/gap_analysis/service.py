@@ -61,6 +61,7 @@ async def generate_gaps_for_user(
     user_skills: List[str],
     target_role_title: str,
     user_headline: str = "",
+    user_id: str | None = None,
 ) -> Tuple[List[GapSchema], Dict[str, Any]]:
     """
     Full gap analysis pipeline:
@@ -76,9 +77,9 @@ async def generate_gaps_for_user(
 
     # 0. Remove the role ceiling: for any non-curated role, lazily generate its
     # skill taxonomy so retrieval has rows to work with (else gaps come back empty).
-    taxonomy_source = await ensure_role_taxonomy(target_role_title)
+    taxonomy_source = await ensure_role_taxonomy(target_role_title, user_id=user_id)
     if taxonomy_source == "generated":
-        _build_bm25_corpus.cache_clear()  # fresh rows — drop the stale (empty) BM25 corpus
+        _build_bm25_corpus.cache_clear()  # fresh rows — drop any stale BM25 corpus
     elif taxonomy_source == "unavailable":
         logger.warning("No taxonomy for role '%s' and generation failed", target_role_title)
 
