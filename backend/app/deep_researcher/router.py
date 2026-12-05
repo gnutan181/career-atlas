@@ -293,6 +293,7 @@ def deep_research(
 
     # Persist milestones into the `milestones` table so the roadmap page can
     # track progress. Status of surviving skills is preserved across re-runs.
+    milestones_saved = True
     try:
         milestone_dicts = [
             {
@@ -309,7 +310,8 @@ def deep_research(
         ]
         upsert_role_milestones(user_id, ctx.role_id, ctx.role_title, ctx.resume_id, milestone_dicts)
     except Exception as e:
-        logger.warning("milestone persistence failed: %s", e)
+        logger.exception("milestone persistence failed: %s", e)
+        milestones_saved = False
 
     return DeepResearchResponse(
         success=True,
@@ -322,6 +324,7 @@ def deep_research(
         quality_passed=quality_passed,
         verdict=verdict,
         validation=validation,
+        milestones_saved=milestones_saved,
     )
 
 

@@ -145,3 +145,6 @@ class DeepResearchResponse(BaseModel):
     quality_passed: Optional[bool] = None
     verdict: Optional[JudgeVerdict] = None
     validation: Optional[ValidationResult] = None
+    # False when the pathway was generated but the roadmap milestones could
+    # not be saved; the client should tell the user to retry.
+    milestones_saved: bool = True

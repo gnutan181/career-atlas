@@ -77,9 +77,15 @@ function Roadmap() {
     }
     setBusy(true);
     try {
-      await startMutation.mutateAsync({ roleId, maxIter: 3 });
+      const res = await startMutation.mutateAsync({ roleId, maxIter: 3 });
       setGapHint(false);
-      toast.success("Deep research complete");
+      if (res.milestones_saved === false) {
+        toast.warning("Pathway generated, but milestones could not be saved", {
+          description: "Your roadmap progress was not updated. Please run deep research again.",
+        });
+      } else {
+        toast.success("Deep research complete");
+      }
     } catch (err: any) {
       const noGaps = err instanceof ApiError && err.status === 400 && /gap/i.test(err.detail);
       setGapHint(noGaps);

@@ -441,6 +441,7 @@ export async function startDeepResearch(targetRoleId: string, maxIter = 3) {
     quality_passed: boolean | null;
     verdict: JudgeVerdict | null;
     validation: ValidationResult | null;
+    milestones_saved?: boolean;
   }>("/api/deep-research/", {
     method: "POST",
     jsonBody: { target_role_id: targetRoleId, max_iter: maxIter },

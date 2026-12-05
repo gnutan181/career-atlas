@@ -40,14 +40,18 @@ def upsert_role_milestones(
     }
 
     seen_skills: set[str] = set()
-    rows_to_upsert: List[dict] = []
+    used_prior_ids: set[str] = set()
+    rows_to_update: List[dict] = []  # existing rows -> carry their id
+    rows_to_insert: List[dict] = []  # brand-new rows -> no id column at all
     for idx, ms in enumerate(milestones):
         key = (ms.get("skill") or "").strip().lower()
         seen_skills.add(key)
         prior = prior_by_skill.get(key)
+        # A skill repeated in one payload must not reuse the same row twice.
+        if prior and prior.get("id") in used_prior_ids:
+            prior = None
 
         if prior:
-
             status = prior.get("status") or "locked"
             completed_at = prior.get("completed_at")
         else:
@@ -72,23 +76,37 @@ def upsert_role_milestones(
         }
         if prior and prior.get("id"):
             row["id"] = prior["id"]
-        rows_to_upsert.append(row)
+            used_prior_ids.add(prior["id"])
+            rows_to_update.append(row)
+        else:
+            rows_to_insert.append(row)
 
-    # Stale = same (user, role) but skill not in the new set. Scoped delete.
+    # postgrest sends one `columns=` list per request, built from the union of
+    # keys. Mixing rows with and without `id` would send id=NULL for the new
+    # rows and fail the whole request, so the two groups are written apart.
+    saved: List[dict] = []
+    if rows_to_update:
+        resp = (
+            db_client.table("milestones")
+            .upsert(rows_to_update, on_conflict="id")
+            .execute()
+        )
+        saved.extend(resp.data or [])
+    if rows_to_insert:
+        resp = db_client.table("milestones").insert(rows_to_insert).execute()
+        saved.extend(resp.data or [])
+
+    # Stale = same (user, role) but skill not in the new set. Deleted only
+    # after the new set is safely written, so a failed write never leaves the
+    # user with an empty roadmap.
     stale_ids = [
         row["id"]
-        for skill_key, row in prior_by_skill.items()
-        if skill_key not in seen_skills and row.get("id")
+        for row in (existing_resp.data or [])
+        if row.get("id")
+        and row["id"] not in used_prior_ids
+        and (row.get("skill") or "").strip().lower() not in seen_skills
     ]
     if stale_ids:
         db_client.table("milestones").delete().in_("id", stale_ids).execute()
 
-    if rows_to_upsert:
-        upsert_resp = (
-            db_client.table("milestones")
-            .upsert(rows_to_upsert, on_conflict="id")
-            .execute()
-        )
-        return upsert_resp.data or []
-
-    return []
+    return saved
