@@ -81,3 +81,40 @@ def test_commit_context_with_span():
 def test_commit_context_marks_100_plus():
     ctx = service._commit_context({"commit_count": 150})
     assert ctx.startswith("150+ owner-authored commits")
+
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "lang,evidence",
+    [
+        ("C", "Strong react code with good component structure"),
+        ("R", "Uses React and Redux for state management"),
+        ("Go", "Good separation of concerns across modules"),
+        ("C", "Written in C++ with CMake"),
+        ("C", "Unity project in C#"),
+        ("C", "iOS app in Objective-C"),
+    ],
+)
+def test_short_language_names_do_not_match_inside_words(lang, evidence):
+    skills = [SkillEvidence(skill="Kubernetes", evidence=evidence, confidence="high")]
+    out = service._filter_evidence(skills, [], {lang: 100.0})
+    assert out[0].confidence == "low"
+
+
+@pytest.mark.parametrize(
+    "lang,evidence",
+    [
+        ("C", "Systems code written in C with manual memory management"),
+        ("R", "Statistical models built in R."),
+        ("Go", "Microservices in Go, using goroutines"),
+        ("C++", "Game engine written in C++"),
+        ("C#", "Backend services in C#"),
+    ],
+)
+def test_short_language_names_match_as_whole_words(lang, evidence):
+    skills = [SkillEvidence(skill=lang, evidence=evidence, confidence="high")]
+    out = service._filter_evidence(skills, [], {lang: 100.0})
+    assert out[0].confidence == "high"
+    assert out[0].evidence_type == "language"

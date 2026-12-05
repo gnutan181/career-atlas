@@ -1,5 +1,6 @@
 import logging
 import asyncio
+import re
 from typing import List, Dict, Any, Literal
 from app.github_analysis.schemas import GitHubRepoInfo
 from app.github_analysis.github_api import (
@@ -200,6 +201,17 @@ def select_files(file_tree: List[str], cap: int = 12) -> List[str]:
     return ordered[:cap]
 
 
+def _mentions_language(text: str, lang: str) -> bool:
+    """True if `lang` appears in `text` as a whole token.
+
+    A plain substring test lets one-letter or two-letter languages (C, R, Go)
+    match almost any sentence ("code", "react", "good"). Neighbouring
+    letters, digits, '+', '#' and '-' count as part of the token, so "c" does
+    not match "c++", "c#" or "objective-c".
+    """
+    return re.search(rf"(?<![\w+#-]){re.escape(lang)}(?![\w+#-])", text) is not None
+
+
 def _filter_evidence(
     skills: List[SkillEvidence],
     fetched_paths: List[str],
@@ -213,7 +225,7 @@ def _filter_evidence(
     for s in skills:
         ev = (s.evidence or "").lower()
         file_backed = any(p and p in ev for p in path_blob.split())
-        language_backed = any(lang in ev for lang in lang_names)
+        language_backed = any(_mentions_language(ev, lang) for lang in lang_names)
         commit_backed = commit_count > 0 and "commit" in ev and s.skill.lower() in {"git", "version control", "git and version control"}
         # Derive provenance from the supplied evidence rather than trusting an
         # LLM label.  This also preserves compatibility with older responses
