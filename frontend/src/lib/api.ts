@@ -490,6 +490,11 @@ export function qcSet<T = unknown>(key: string, value: T): T {
   return value;
 }
 
+/** Drop everything cached in memory for the current user (call on user change). */
+export function clearSessionCache() {
+  _sessionCache.clear();
+}
+
 export function cacheJobSearchResponse(data: JobSearchResponse): JobSearchResponse {
   return qcSet("job-matches-cached", data);
 }

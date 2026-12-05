@@ -1,6 +1,8 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { Session, User } from "@supabase/supabase-js";
+import { useQueryClient } from "@tanstack/react-query";
 
+import { clearSessionCache } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
 const disableAuth = (import.meta.env.VITE_DISABLE_AUTH as string | undefined) === "true";
 
@@ -48,6 +50,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
+  const cacheOwner = useRef<string | null | undefined>(undefined);
+
+  // In-memory caches (React Query and the API session cache) live for the
+  // whole page, so they must be emptied when the user changes too —
+  // otherwise after sign-out + sign-in in one tab the next user briefly sees
+  // the previous user's jobs, pathway, etc.
+  // Called from the auth callbacks (never during render), before the new
+  // user is set, so nothing renders with the previous user's cached data.
+  const resetCachesFor = (nextUid: string | null) => {
+    if (cacheOwner.current !== undefined && cacheOwner.current !== nextUid) {
+      queryClient.clear();
+      clearSessionCache();
+    }
+    cacheOwner.current = nextUid;
+  };
 
   useEffect(() => {
     if (disableAuth) {
@@ -57,6 +75,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     supabase.auth.getSession().then(({ data, error }) => {
       if (!error) {
         syncStorageForUser(data.session?.user?.id ?? null);
+        resetCachesFor(data.session?.user?.id ?? null);
         setSession(data.session ?? null);
         setUser(data.session?.user ?? null);
       }
@@ -65,6 +84,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const { data } = supabase.auth.onAuthStateChange((_event, currentSession) => {
       syncStorageForUser(currentSession?.user?.id ?? null);
+      resetCachesFor(currentSession?.user?.id ?? null);
       setSession(currentSession ?? null);
       setUser(currentSession?.user ?? null);
       setLoading(false);

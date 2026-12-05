@@ -471,8 +471,11 @@ export function useResearchJobs() {
 // ── Deep research / Pathways (M2) ──────────────────────────────────────────
 
 export function useLatestPathway(roleId?: string) {
+  const { user } = useAuth();
+  const enabled = useEnabled();
   return useQuery({
-    queryKey: ["pathway-latest", roleId ?? null],
+    queryKey: ["pathway-latest", user?.id, roleId ?? null],
+    enabled,
     retry: (count, err) => !(err instanceof ApiError && err.status === 404) && count < 1,
     queryFn: async () => {
       try {
@@ -495,14 +498,4 @@ export function useStartDeepResearch() {
       qc.invalidateQueries({ queryKey: ["milestones"] });
     },
   });
-}
-
-// ── Tiny session cache (module-scoped) ─────────────────────────────────────
-
-const _sessionCache = new Map<string, unknown>();
-function qcGet<T>(key: string): T | undefined {
-  return _sessionCache.get(key) as T | undefined;
-}
-function qcSet<T>(key: string, value: T) {
-  _sessionCache.set(key, value);
 }
