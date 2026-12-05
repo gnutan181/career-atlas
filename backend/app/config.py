@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     cors_origins: str = os.getenv("CORS_ORIGINS", "https://career-atlas.gnutan181.workers.dev, http://localhost:3000,http://localhost:5173,http://localhost:8080")
     api_rate_limit_requests: int = int(os.getenv("API_RATE_LIMIT_REQUESTS", "30"))
     api_rate_limit_window_seconds: int = int(os.getenv("API_RATE_LIMIT_WINDOW_SECONDS", "60"))
+    # Per client IP, across all tokens (several users can share one IP/NAT).
+    api_rate_limit_ip_requests: int = int(os.getenv("API_RATE_LIMIT_IP_REQUESTS", "120"))
+    # Proxies in front of the app that append to X-Forwarded-For. Cloud Run
+    # has one; set 0 when the app is reached directly.
+    trusted_proxy_hops: int = int(os.getenv("TRUSTED_PROXY_HOPS", "1"))
     
     # Supabase
     supabase_url: str = os.getenv("SUPABASE_URL", "https://placeholder.supabase.co")

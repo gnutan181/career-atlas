@@ -6,6 +6,8 @@ verified against the project's public JWKS endpoint — no shared secret.
 JWKS is cached in memory and refetched once on a key-rotation miss.
 """
 import logging
+import threading
+import time
 
 import httpx
 from fastapi import Depends, HTTPException
@@ -20,12 +22,23 @@ security = HTTPBearer(auto_error=False)
 
 _JWKS_URL = f"{settings.supabase_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
 _jwks_cache: dict | None = None
+# A forced refetch (key-rotation miss) happens at most this often, so junk
+# tokens can never be turned into a stream of outbound JWKS requests.
+_JWKS_REFRESH_MIN_INTERVAL = 60.0
+_last_forced_refresh = float("-inf")
+_refresh_lock = threading.Lock()
 
 
 def _get_jwks(force_refresh: bool = False) -> dict | None:
-    global _jwks_cache
+    global _jwks_cache, _last_forced_refresh
     if _jwks_cache is not None and not force_refresh:
         return _jwks_cache
+    if force_refresh:
+        with _refresh_lock:
+            now = time.monotonic()
+            if now - _last_forced_refresh < _JWKS_REFRESH_MIN_INTERVAL:
+                return _jwks_cache
+            _last_forced_refresh = now
     try:
         resp = httpx.get(_JWKS_URL, timeout=5.0)
         resp.raise_for_status()
@@ -63,7 +76,16 @@ def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
     try:
         return _decode(token, jwks)
     except JWTError:
-        # A rotated signing key would fail verification — refetch JWKS once.
+        # Only a well-formed token signed with a key we don't know yet can be
+        # a key rotation. Anything else (garbage, bad signature from a known
+        # key, expired) is just invalid: no refetch.
+        try:
+            kid = jwt.get_unverified_header(token).get("kid")
+        except JWTError:
+            return None
+        known = {k.get("kid") for k in (jwks.get("keys") or [])}
+        if not kid or kid in known:
+            return None
         jwks = _get_jwks(force_refresh=True)
         if not jwks:
             return None
